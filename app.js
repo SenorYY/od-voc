@@ -72,10 +72,8 @@ function clearMistake(wordId) {
   }
 }
 
-// --- Audio Engine (Dictionary MP3 -> Web Speech API fallback) ---
+// --- Audio Engine (Synchronous Web Speech API for instant mobile playback) ---
 let preferredVoice = null;
-let activeAudio = null;
-const dictAudioCache = new Map(); // word -> audioUrl | null
 
 function pickEnglishVoice() {
   if (!("speechSynthesis" in window)) return null;
@@ -95,32 +93,15 @@ if ("speechSynthesis" in window) {
   };
 }
 
-async function fetchDictionaryAudio(word) {
-  const key = word.toLowerCase().trim();
-  if (dictAudioCache.has(key)) return dictAudioCache.get(key);
-  try {
-    const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`);
-    if (!res.ok) {
-      dictAudioCache.set(key, null);
-      return null;
-    }
-    const data = await res.json();
-    const phonetics = data?.[0]?.phonetics || [];
-    const usAudio = phonetics.find((p) => p.audio && /-us\.mp3/i.test(p.audio))?.audio;
-    const anyAudio = phonetics.find((p) => p.audio && p.audio.startsWith("http"))?.audio;
-    const url = usAudio || anyAudio || null;
-    dictAudioCache.set(key, url);
-    return url;
-  } catch {
-    dictAudioCache.set(key, null);
-    return null;
-  }
-}
+function speak(text, rate = 0.95, btnEl = null) {
+  const clean = String(text || "").trim();
+  if (!clean || !("speechSynthesis" in window)) return;
 
-function playTtsFallback(text, rate, btnEl) {
-  if (!("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
+  if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+    window.speechSynthesis.cancel();
+  }
+
+  const utter = new SpeechSynthesisUtterance(clean);
   utter.lang = "en-US";
   utter.rate = rate;
   if (!preferredVoice) preferredVoice = pickEnglishVoice();
@@ -132,47 +113,6 @@ function playTtsFallback(text, rate, btnEl) {
     utter.onerror = () => btnEl.classList.remove("speaking");
   }
   window.speechSynthesis.speak(utter);
-}
-
-async function speak(text, rate = 0.95, btnEl = null) {
-  if (activeAudio) {
-    activeAudio.pause();
-    activeAudio = null;
-  }
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-  }
-
-  const clean = String(text || "").trim();
-  if (!clean) return;
-
-  // Use real human dictionary audio for single words when available
-  const isSingleWord = !clean.includes(" ");
-  if (isSingleWord) {
-    const url = await fetchDictionaryAudio(clean);
-    if (url) {
-      try {
-        const audio = new Audio(url);
-        audio.playbackRate = rate < 0.8 ? 0.72 : 1.0;
-        activeAudio = audio;
-        if (btnEl) btnEl.classList.add("speaking");
-        audio.onended = () => {
-          if (btnEl) btnEl.classList.remove("speaking");
-          if (activeAudio === audio) activeAudio = null;
-        };
-        audio.onerror = () => {
-          if (btnEl) btnEl.classList.remove("speaking");
-          playTtsFallback(clean, rate, btnEl);
-        };
-        await audio.play();
-        return;
-      } catch {
-        if (btnEl) btnEl.classList.remove("speaking");
-      }
-    }
-  }
-
-  playTtsFallback(clean, rate, btnEl);
 }
 
 // --- Helpers ---
