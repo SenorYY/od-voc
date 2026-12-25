@@ -102,6 +102,18 @@ if ("speechSynthesis" in window) {
   };
 }
 
+const preloadedPaths = new Set();
+function preloadWordAudio(w) {
+  if (!w) return;
+  [`audio/${w.id}.mp3`, `audio/${w.id}-s.mp3`].forEach((path) => {
+    if (preloadedPaths.has(path)) return;
+    preloadedPaths.add(path);
+    const a = new Audio();
+    a.preload = "auto";
+    a.src = path;
+  });
+}
+
 function playTtsFallback(clean, rate, btnEl) {
   if (!("speechSynthesis" in window)) return;
   if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
@@ -528,6 +540,9 @@ function renderStudy() {
   document.getElementById("btn-speak-sentence").addEventListener("click", (e) =>
     speak(w.sentence, 0.92, e.currentTarget)
   );
+
+  // Preload current word and sentence audio for faster playback
+  preloadWordAudio(w);
 
   document.getElementById("btn-prev").addEventListener("click", () => {
     if (s.index > 0) {
